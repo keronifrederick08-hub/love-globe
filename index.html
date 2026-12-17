@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>i_love_you_globe — Three.js + GeoJSON</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #09060d;
+      color: #f5e9ff;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+    }
+
+    /* Top-left HUD counters */
+    .hud {
+      position: fixed;
+      top: 24px;
+      left: 28px;
+      z-index: 10;
+      pointer-events: none;
+      user-select: none;
+    }
+    .stat {
+      margin-bottom: 14px;
+    }
+    .stat-label {
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: rgba(245, 233, 255, 0.55);
+      margin-bottom: 2px;
+    }
+    .stat-value {
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      text-shadow: 0 0 24px rgba(214, 92, 255, 0.35);
+    }
+    .stat-sub {
+      font-size: 15px;
+      font-weight: 500;
+      color: rgba(245, 233, 255, 0.45);
+      margin-left: 4px;
+    }
+
+    /* Featured live phrase banner */
+    .phrase-banner {
+      position: fixed;
+      bottom: 74px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      text-align: center;
+      pointer-events: none;
+      padding: 8px 18px;
+      border-radius: 14px;
+      background: rgba(18, 10, 28, 0.68);
+      border: 1px solid rgba(255, 120, 235, 0.22);
+      backdrop-filter: blur(8px);
+    }
+    .phrase-main {
+      font-size: 22px;
+      font-weight: 700;
+      color: #ff9ef0;
+      text-shadow: 0 0 18px rgba(255, 107, 230, 0.45);
+    }
+    .phrase-lang {
+      font-size: 12px;
+      color: rgba(245, 233, 255, 0.68);
+      margin-top: 2px;
+    }
+
+    /* Bottom controls */
+    .controls {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(20, 12, 30, 0.72);
+      border: 1px solid rgba(255, 160, 240, 0.16);
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+      color: rgba(245, 233, 255, 0.82);
+      white-space: nowrap;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ff6be6;
+      box-shadow: 0 0 8px #ff6be6;
+      display: inline-block;
+      margin-right: 4px;
+    }
+    button {
+      background: rgba(255, 107, 230, 0.16);
+      color: #ffd6f9;
+      border: 1px solid rgba(255, 107, 230, 0.35);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: rgba(255, 107, 230, 0.28);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud">
+    <div class="stat">
+      <div class="stat-label">sentences</div>
+      <div>
+        <span id="sentence-count" class="stat-value">0</span>
+        <span id="sentence-total" class="stat-sub">/ 23,733</span>
+      </div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">languages</div>
+      <div>
+        <span id="lang-count" class="stat-value">0</span>
+        <span id="lang-total" class="stat-sub">/ 189</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="phrase-banner">
+    <div id="active-phrase" class="phrase-main">I love you</div>
+    <div id="active-lang" class="phrase-lang">English · 3,280</div>
+  </div>
+
+  <div class="controls">
+    <span><span class="dot"></span>land</span>
+    <span>• words</span>
+    <span>• fly-in</span>
+    <span>• orbit</span>
+    <button id="toggle-motion">Pause Motion</button>
+    <button id="replay-anim">Replay</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const languagesData = [
+      { lang: "English", text: "I love you", n: 3280 },
+      { lang: "Arabic", text: "أحبك", n: 2466 },
+      { lang: "Portuguese", text: "Te amo", n: 1709 },
+      { lang: "Spanish", text: "Te amo", n: 1665 },
+      { lang: "Mandarin", text: "我爱你", n: 1359 },
+      { lang: "French", text: "Je t'aime", n: 1237 },
+      { lang: "Russian", text: "Я тебя люблю", n: 1120 },
+      { lang: "Japanese", text: "愛してる", n: 980 },
+      { lang: "Korean", text: "사랑해", n: 890 },
+      { lang: "German", text: "Ich liebe dich", n: 840 },
+      { lang: "Hindi", text: "मैं तुमसे प्यार करता हूँ", n: 790 },
+      { lang: "Italian", text: "Ti amo", n: 750 }
+    ];
+
+    const TARGET_SENTENCES = 23733;
+    const TARGET_LANGUAGES = 189;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x09060d, 0.03);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0.35, 4.9);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.getElementById('canvas-wrap').appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 8.5;
+
+    const worldStage = new THREE.Group();
+    scene.add(worldStage);
+
+    const globeGroup = new THREE.Group();
+    worldStage.add(globeGroup);
+
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = 2048;
+    texCanvas.height = 1024;
+    const ctx = texCanvas.getContext('2d');
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = texCanvas.width;
+    maskCanvas.height = texCanvas.height;
+    const mctx = maskCanvas.getContext('2d');
+
+    const globeTexture = new THREE.CanvasTexture(texCanvas);
+    globeTexture.colorSpace = THREE.SRGBColorSpace;
+    globeTexture.anisotropy = 8;
+
+    const coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.48, 64, 64),
+      new THREE.MeshBasicMaterial({ color: 0x0d0716 })
+    );
+    globeGroup.add(coreMesh);
+
+    const textGlobeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.5, 96, 96),
+      new THREE.MeshBasicMaterial({
+        map: globeTexture,
+        transparent: true,
+        side: THREE.DoubleSide
+      })
+    );
+    globeGroup.add(textGlobeMesh);
+
+    const auraMaterial = new THREE.ShaderMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      uniforms: {
+        uColorInner: { value: new THREE.Color(0xff6be6) },
+        uColorOuter: { value: new THREE.Color(0x6e2bff) }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPosition.xyz);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorInner;
+        uniform vec3 uColorOuter;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = 1.0 - max(dot(vNormal, vViewDir), 0.0);
+          float rim = pow(fresnel, 3.6);
+          vec3 col = mix(uColorOuter, uColorInner, rim);
+          gl_FragColor = vec4(col, rim * 0.85);
+        }
+      `
+    });
+    const auraMesh = new THREE.Mesh(new THREE.SphereGeometry(1.56, 64, 64), auraMaterial);
+    globeGroup.add(auraMesh);
+
+    function lonLatToXY(lon, lat, width, height) {
+      const x = ((lon + 180) / 360) * width;
+      const y = ((90 - lat) / 180) * height;
+      return [x, y];
+    }
+
+    function drawGeoJsonMask(geojson) {
+      mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+      mctx.fillStyle = '#ffffff';
+
+      const features = geojson.type === 'FeatureCollection' ? geojson.features : [geojson];
+
+      function traceRing(ring) {
+        if (!ring || ring.length === 0) return;
+        mctx.beginPath();
+        ring.forEach(([lon, lat], i) => {
+          const [x, y] = lonLatToXY(lon, lat, maskCanvas.width, maskCanvas.height);
+          if (i === 0) mctx.moveTo(x, y);
+          else mctx.lineTo(x, y);
+        });
+        mctx.closePath();
+        mctx.fill('nonzero');
+      }
+
+      function tracePolygon(coords) {
+        if (!coords || coords.length === 0) return;
+        traceRing(coords[0]);
+      }
+
+      for (const feature of features) {
+        const geom = feature?.geometry;
+        if (!geom) continue;
+        if (geom.type === 'Polygon') {
+          tracePolygon(geom.coordinates);
+        } else if (geom.type === 'MultiPolygon') {
+          for (const poly of geom.coordinates) {
+            tracePolygon(poly);
+          }
+        }
+      }
+    }
+
+    function renderTextGlobeTexture() {
+      ctx.fillStyle = '#0c0614';
+      ctx.fillRect(0, 0, texCanvas.width, texCanvas.height);
+
+      const textCanvas = document.createElement('canvas');
+      textCanvas.width = texCanvas.width;
+      textCanvas.height = texCanvas.height;
+      const tctx = textCanvas.getContext('2d');
+      tctx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
+      tctx.textBaseline = 'top';
+
+      const phrases = languagesData.map(d => d.text);
+      let pIdx = 0;
+      const rowHeight = 14;
+
+      for (let y = 0; y < textCanvas.height; y += rowHeight) {
+        let x = (y % 28 === 0) ? 0 : -45;
+        while (x < textCanvas.width) {
+          const phrase = phrases[pIdx % phrases.length] + ' · ';
+          pIdx++;
+          const hue = 285 + ((pIdx * 11) % 45);
+          const lightness = 60 + ((pIdx * 7) % 24);
+          tctx.fillStyle = `hsl(${hue}, 90%, ${lightness}%)`;
+          tctx.fillText(phrase, x, y);
+          x += tctx.measureText(phrase).width;
+        }
+      }
+
+      tctx.globalCompositeOperation = 'destination-in';
+      tctx.drawImage(maskCanvas, 0, 0);
+      ctx.drawImage(textCanvas, 0, 0);
+
+      globeTexture.needsUpdate = true;
+    }
+
+    async function loadWorldGeoJson() {
+      const sources = [
+        './countries.geojson',
+        'https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson',
+        'https://cdn.jsdelivr.net/gh/datasets/geo-countries@master/data/countries.geojson'
+      ];
+
+      for (const url of sources) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            return await res.json();
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    function makeTextSprite(text, subtext) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 140;
+      const g = c.getContext('2d');
+
+      g.fillStyle = 'rgba(24, 12, 38, 0.72)';
+      g.strokeStyle = 'rgba(255, 125, 240, 0.45)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.roundRect(14, 14, c.width - 28, c.height - 28, 26);
+      g.fill();
+      g.stroke();
+
+      g.fillStyle = '#ffffff';
+      g.font = '700 40px ui-sans-serif, system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, c.width / 2, 58);
+
+      g.fillStyle = '#ff9ef0';
+      g.font = '500 22px ui-sans-serif, system-ui, sans-serif';
+      g.fillText(subtext, c.width / 2, 102);
+
+      const texture = new THREE.CanvasTexture(c);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.95, 0.26, 1);
+      return sprite;
+    }
+
+    const orbitingPhrases = languagesData.slice(0, 8).map((item, idx) => {
+      const sprite = makeTextSprite(item.text, item.lang);
+      globeGroup.add(sprite);
+      return {
+        sprite,
+        data: item,
+        angle: (idx / 8) * Math.PI * 2,
+        radius: 1.95 + (idx % 3) * 0.16,
+        yOffset: ((idx % 4) - 1.5) * 0.34,
+        speed: 0.35 + (idx % 3) * 0.08
+      };
+    });
+
+    const starCount = 450;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 2.4 + Math.random() * 6.0;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const stars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xe69eff, size: 0.02, transparent: true, opacity: 0.45 })
+    );
+    scene.add(stars);
+
+    loadWorldGeoJson().then((geojson) => {
+      if (geojson) {
+        drawGeoJsonMask(geojson);
+      } else {
+        mctx.fillStyle = '#0c0614';
+        mctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+        mctx.fillStyle = '#ffffff';
+        const fallback = [
+          [750, 260, 220, 140],
+          [820, 560, 140, 210],
+          [1120, 250, 170, 110],
+          [1130, 430, 180, 220],
+          [1420, 220, 340, 160],
+          [1640, 620, 160, 110]
+        ];
+        for (const [x, y, w, h] of fallback) {
+          mctx.fillRect(x, y, w, h);
+        }
+      }
+      renderTextGlobeTexture();
+    });
+
+    let animStart = performance.now();
+    const ANIM_DURATION = 2200;
+    let moving = true;
+
+    const sentenceEl = document.getElementById('sentence-count');
+    const langEl = document.getElementById('lang-count');
+    const activePhraseEl = document.getElementById('active-phrase');
+    const activeLangEl = document.getElementById('active-lang');
+
+    document.getElementById('toggle-motion').addEventListener('click', (e) => {
+      moving = !moving;
+      e.target.textContent = moving ? 'Pause Motion' : 'Resume Motion';
+    });
+    document.getElementById('replay-anim').addEventListener('click', () => {
+      animStart = performance.now();
+    });
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const elapsedSec = now * 0.001;
+      const rawT = Math.min((now - animStart) / ANIM_DURATION, 1);
+      const eased = easeOutCubic(rawT);
+
+      const scale = 0.25 + 0.75 * eased;
+      globeGroup.scale.setScalar(scale);
+      stars.scale.setScalar(1.4 - 0.4 * eased);
+
+      sentenceEl.textContent = Math.round(eased * TARGET_SENTENCES).toLocaleString();
+      langEl.textContent = Math.round(eased * TARGET_LANGUAGES).toLocaleString();
+
+      if (moving) {
+        worldStage.position.x = Math.sin(elapsedSec * 0.45) * 0.35;
+        worldStage.position.y = Math.cos(elapsedSec * 0.65) * 0.18;
+
+        globeGroup.rotation.y += 0.0035;
+        stars.rotation.y -= 0.0006;
+      }
+
+      for (const item of orbitingPhrases) {
+        if (moving) item.angle += item.speed * 0.008;
+        item.sprite.position.set(
+          Math.cos(item.angle) * item.radius,
+          item.yOffset + Math.sin(item.angle * 1.5) * 0.12,
+          Math.sin(item.angle) * item.radius
+        );
+      }
+
+      const featuredIdx = Math.floor(elapsedSec / 2.4) % languagesData.length;
+      const featured = languagesData[featuredIdx];
+      activePhraseEl.textContent = featured.text;
+      activeLangEl.textContent = `${featured.lang} · ${featured.n.toLocaleString()}`;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
